@@ -24,7 +24,7 @@ finetuning_type: full
 dataset: sft_train
 dataset_dir: ./data/llm                         # 指向 courseproject/courseproject/data/llm
 template: qwen                                   # Qwen2.5 / Qwen3 均使用 qwen 模板
-cutoff_len: 1024                                 # 评论较短, 1024 足够
+cutoff_len: 1280                                 # prompt 由 518 字增至 719 字, 最长样本约 1004 token, 留余量防尾部截断
 max_samples: 100000
 overwrite_cache: true
 preprocessing_num_workers: 16

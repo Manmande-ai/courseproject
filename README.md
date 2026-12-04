@@ -500,7 +500,7 @@ python src/llm/build_sft_dataset.py
 | 实验 | 模型                      | 方式            | 关键超参                                             | 显存               |
 | -- | ----------------------- | ------------- | ------------------------------------------------ | ---------------- |
 | A  | **Qwen2.5-7B-Instruct** | **全参数 SFT**   | lr 6e-6、batch 等效 32、**2 epoch**、bf16、cutoff 1024 | 约 50GB（A100 80G） |
-| B  | Qwen3-14B-Instruct      | **LoRA 低秩适配** | rank 64 / alpha 128、lr 1e-4、3 epoch、LoRA 挂所有线性层  | 约 30GB（24G+ 可跑）  |
+| B  | Qwen3-14B               | **LoRA 低秩适配** | rank 64 / alpha 128、lr 1e-4、3 epoch、LoRA 挂所有线性层  | bf16 约 30GB；24GB 卡需 4-bit QLoRA（约 16GB） |
 
 ```bash
 # 在 LLaMA-Factory 根目录执行（dataset_dir 指向本项目 data/llm）
@@ -510,6 +510,9 @@ llamafactory-cli train config/llm_qwen14b_lora.yaml     # 14B LoRA
 
 > 名词解释：**LoRA** 冻结原模型，只训练挂在每层旁边的小矩阵，显存和训练量大降；
 > **全参 SFT** 更新模型全部参数，拟合能力更强但需要大显存。
+> 注意 **LoRA 不减少基础权重的体积**：14B 的 bf16 权重本身就有 28GB，24GB 卡（A10/4090）
+> 直接跑必然 OOM，要在 yaml 里开 `quantization_bit: 4`（4-bit QLoRA，需 `pip install bitsandbytes`）；
+> 模型仓库名是 `Qwen/Qwen3-14B`（不存在 `Qwen3-14B-Instruct`）。
 > V100/T4 不支持 bf16 时把配置里的 `bf16: true` 改成 `fp16: true`；
 > 4-bit 量化的 QLoRA 可在 16GB 显存上运行。
 > 云端（ModelScope/Colab）环境 HuggingFace 直连不通时，用 ModelScope 的 snapshot\_download
@@ -529,8 +532,12 @@ python src/llm/predict_llm.py --model_path ./saves/qwen7b_full_sft_2ep
 python src/llm/predict_llm.py --model_path ./saves/qwen7b_merged --backend vllm
 
 # LoRA 未合并时：基础模型 + adapter 分开指定
-python src/llm/predict_llm.py --model_path Qwen/Qwen3-14B-Instruct \
+python src/llm/predict_llm.py --model_path Qwen/Qwen3-14B \
     --adapter_path ./saves/qwen14b_lora --backend vllm
+
+# 24GB 显存（A10）上用 transformers 后端推理 14B：必须开 4-bit
+python src/llm/predict_llm.py --model_path <Qwen3-14B 本地路径> \
+    --adapter_path ./saves/qwen14b_lora --backend transformers --load_in_4bit
 ```
 
 参数：`--backend {transformers,vllm}`、`--max_new_tokens 512`、`--output 自定义路径`。
