@@ -72,7 +72,7 @@
 pip install -r requirements.txt
 ```
 
-依赖分三组（requirements.txt 中有注释说明）：
+依赖按用途分组（requirements.txt 中有注释说明）：
 
 1. **数据/规则部分**：pandas、numpy、jieba（分词）、matplotlib（EDA 画图）、spaCy + PyYAML；
 2. **BERT 与管道模型**：torch、transformers、pytorch-crf。CPU 版 torch 用
@@ -85,8 +85,8 @@ python -m spacy download zh_core_web_sm
 # pip install https://github.com/explosion/spacy-models/releases/download/zh_core_web_sm-3.8.0/zh_core_web_sm-3.8.0-py3-none-any.whl
 ```
 
-1. **LLM 微调（方案四）**：另需安装 [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory)（推荐在云端 GPU 环境）；推理可选 vLLM 加速。
-2. 首次运行 BERT 类模型会自动下载 `bert-base-chinese`；网络受限时设置
+4. **LLM 微调（方案四）**：另需安装 [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory)（推荐在云端 GPU 环境）；推理可选 vLLM 加速。
+5. 首次运行 BERT 类模型会自动下载 `bert-base-chinese`；网络受限时设置
    `set HF_ENDPOINT=https://hf-mirror.com`（Windows）后再运行。
 
 ### 2.2 原始数据放置
@@ -144,9 +144,12 @@ python src/pipeline/predict_pipeline.py                   # 生成测试 Result.
 
 # 方案六：多模型加权投票融合
 python src/ensemble.py
+
+# 通用 dev 评测（替换为实际预测文件）
+python src/evaluate.py --pred path/to/dev_pred.csv --dev
 ```
 
-> 说明：模型权重文件（`*.pt`）和 LLaMA-Factory 的 `saves/` 目录体积过大，已在 [.gitignore](.gitignore) 中忽略；克隆仓库后需按上述命令重新训练生成，`Result.csv`、`label_vocab.json`、`*_meta.json` 等小文件均已随仓库提供。
+> 说明：模型权重文件（`*.pt`、`*.safetensors`）和 LLaMA-Factory 后续生成的 `saves/` 内容体积过大，已在 [.gitignore](.gitignore) 中忽略；克隆仓库后需按上述命令重新训练生成权重。各模型 `Result.csv`、`label_vocab.json`、`*_meta.json` 等小型结果文件均已随仓库提供。当前 `saves/qwen7b_full_sft/` 仅保留 3 epoch 对照实验的存档文件，不含可推理的模型权重。
 
 ***
 
@@ -155,8 +158,13 @@ python src/ensemble.py
 ```
 courseproject/                              # 项目根目录（所有命令在此执行）
 ├── README.md                               # 本说明文档
+├── CHANGELOG.md                            # Notebook 开发日志
 ├── requirements.txt                        # Python 依赖清单
-├── .gitignore                              # 忽略 .venv / *.pt / saves/ 等
+├── .gitignore                              # 忽略虚拟环境、缓存、模型权重等
+│
+├── docs/                                   # 项目知识点与注意事项
+│   ├── 知识点与注意事项.md
+│   └── 知识点与注意事项.docx
 │
 ├── config/                                 # 各方案的超参配置（YAML）与训练快照
 │   ├── model_baseline.yaml                 # 方案二：规则/词表/依存关系/超参（可手工编辑）
@@ -165,8 +173,8 @@ courseproject/                              # 项目根目录（所有命令在�
 │   ├── model_pipeline_trained.yaml         # 方案五 Stage1 训练快照（自动生成）
 │   ├── model_pipeline_clf_trained.yaml     # 方案五 Stage2 训练快照（自动生成）
 │   ├── llm_qwen7b_full.yaml                # 方案四：Qwen2.5-7B 全参 SFT 配置
-│   ├── llm_qwen14b_lora.yaml               # 方案四：Qwen3-14B LoRA 配置
-│   └── llm-7b/                             # 7B 训练存档：tokenizer 文件、训练曲线、loss
+│   ├── llm_qwen14b_lora.yaml               # 方案四：Qwen3-14B LoRA 原实验配置
+│   └── llm_qwen14b_lora_tuned.yaml         # 方案四：14B QLoRA 调优对照配置
 │
 ├── data/                                   # 原始数据与各方案结果
 │   ├── raw/                                #   官方原始数据（见 2.2 节，手工放入）
@@ -195,29 +203,43 @@ courseproject/                              # 项目根目录（所有命令在�
 │   │   ├── pair_extractor.pt               #     Stage1 权重（gitignore，训练生成）
 │   │   └── pair_classifier.pt              #     Stage2 权重（gitignore，训练生成）
 │   └── ensemble/                           #   方案六产物
-│       ├── Result.csv                      #     融合提交结果（当前最优阈值版）
-│       └── Result_t1.30.csv / t1.35 / t1.45 …  # 各投票阈值对应的候选版本
+│       ├── Result.csv                      #     最终提交留档（单独保留）
+│       └── Result_t*.csv                   #     多阈值候选（默认生成 1.3 / 1.35 / 1.45）
 │
-├── notebook/
-│   └── llm-7b.ipynb                        # 云端（ModelScope/Colab）LLM 微调笔记本
+├── notebook/                               # 各方案复现与环境配置 Notebook
+│   ├── 00-preprocess-eda.ipynb             #   预处理 + EDA
+│   ├── 01-baseline.ipynb                   #   规则基线
+│   ├── 02-bert-crf.ipynb                   #   BERT+CRF
+│   ├── 03-pipeline.ipynb                   #   管道式方案
+│   ├── 04-ensemble.ipynb                   #   多模型融合
+│   ├── llm-7b.ipynb                        #   Qwen2.5-7B 全参 SFT
+│   ├── 05-llm-14b-lora.ipynb               #   Qwen3-14B LoRA（CUDA）
+│   ├── 05-llm-14b-lora-rocm.ipynb          #   Qwen3-14B LoRA（AMD ROCm）
+│   └── 06-cloud-env-setup.ipynb            #   云端环境配置
 │
-├── outputs/                                # 可再生的中间产物（删了重跑即可）
+├── saves/
+│   └── qwen7b_full_sft/                    # 7B 3 epoch 对照实验存档（无权重，不能推理）
+│
+├── outputs/                                # 预处理、EDA 与训练的中间产物
 │   ├── processed/                          #   预处理输出
 │   │   ├── Train_reviews_processed.csv     #     训练评论清洗+分词结果
 │   │   ├── Test_reviews_processed.csv      #     测试评论清洗+分词结果
 │   │   └── Train_labels_parsed.csv         #     结构化标签（'_'→NA，位置→Int64）
-│   ├── figures/                            #   EDA 图表（5 张 PNG）
+│   ├── figures/                            #   01~05 为 EDA 图表，06 为单独整理的流程图
 │   │   ├── 01_length_distribution.png      #     评论长度分布
 │   │   ├── 02_quads_per_review.png         #     每条评论四元组数量分布
 │   │   ├── 03_category_distribution.png    #     类别分布
 │   │   ├── 04_polarity_distribution.png    #     极性分布
-│   │   └── 05_category_polarity.png        #     类别×极性交叉分布
+│   │   ├── 05_category_polarity.png        #     类别×极性交叉分布
+│   │   └── 06_project_flow.png             #     项目流程图
 │   └── logs/                               #   各脚本的文字报告（含全部实测指标）
 │       ├── preprocess_report.txt
 │       ├── eda_report.txt
 │       ├── baseline_report.txt
-│       ├── bert_report.txt  └── bert_run.log
-│       ├── pipeline_pair_report.txt  └── pipeline_pair_console.txt
+│       ├── bert_report.txt
+│       ├── bert_run.log
+│       ├── pipeline_pair_report.txt
+│       ├── pipeline_pair_console.txt
 │       └── pipeline_clf_report.txt
 │
 └── src/                                    # 全部源代码
@@ -227,6 +249,7 @@ courseproject/                              # 项目根目录（所有命令在�
     ├── model_baseline.py                  # 方案二：Double-Propagation 规则模型（训练/评估一体）
     ├── predict.py                         # 方案二：全量归纳规则并对测试集推理
     ├── ensemble.py                        # 方案六：5 模型加权投票融合
+    ├── evaluate.py                        # 通用四元组 P / R / F1 评测脚本
     ├── llm/                               # 方案四：LLM 微调
     │   ├── __init__.py
     │   ├── build_sft_dataset.py           #   标签 → Alpaca 格式 SFT 数据
@@ -244,7 +267,7 @@ courseproject/                              # 项目根目录（所有命令在�
 路径约定（统一在 [src/config.py](src/config.py) 中维护，改目录结构只需动这一个文件）：
 
 - 原始数据放 `data/raw/`；各方案的提交结果与模型产物放 `data/<方案名>/`；
-- 可随时删除再生的中间产物放 `outputs/`：`processed/`（清洗数据）、`figures/`（图表）、`logs/`（日志）。
+- 预处理、EDA 和训练产生的中间产物统一放 `outputs/`。其中 `processed/`、`figures/01~05_*.png` 和脚本报告可通过对应命令重新生成；`figures/06_project_flow.png` 是单独整理的项目流程图。
 
 ***
 
@@ -448,7 +471,7 @@ python src/model_bert/predict_bert.py
 
 ### 6.4 实测结果
 
-8 个 epoch 中 dev F1 从 0.5331 稳步升到 **0.5918**（测试集 **0.6198**），明显超过规则基线。
+8 个 epoch 中 dev F1 整体从 0.5331 提升到 **0.5918**（测试集 **0.6198**），明显超过规则基线。
 但与后面的方案对比可以看出：**"先标词、再按 span 拼四元组"的单模型结构在配对和隐式场景
 上比较吃力**——71% 的隐式方面无法通过 BIO 标签表达，这是该方案的天花板。
 
@@ -457,9 +480,11 @@ python src/model_bert/predict_bert.py
 ## 七、方案四：LLM 微调 —— Qwen 指令微调（SFT）
 
 **对应代码**：[src/llm/build\_sft\_dataset.py](src/llm/build_sft_dataset.py)、
-[predict\_llm.py](src/llm/predict_llm.py)；云端训练笔记本 [notebook/llm-7b.ipynb](notebook/llm-7b.ipynb)
+[predict\_llm.py](src/llm/predict_llm.py)；训练笔记本 [notebook/llm-7b.ipynb](notebook/llm-7b.ipynb)、
+[notebook/05-llm-14b-lora.ipynb](notebook/05-llm-14b-lora.ipynb)
 **配置文件**：[config/llm\_qwen7b\_full.yaml](config/llm_qwen7b_full.yaml)、
-[config/llm\_qwen14b\_lora.yaml](config/llm_qwen14b_lora.yaml)
+[config/llm\_qwen14b\_lora.yaml](config/llm_qwen14b_lora.yaml)、
+[config/llm\_qwen14b\_lora\_tuned.yaml](config/llm_qwen14b_lora_tuned.yaml)
 **测试集 F1：0.8042（Qwen2.5-7B 全参 2 epoch，最强单模型）**
 
 ### 7.1 基本思想：把抽取改写成"阅读理解式生成"
@@ -499,13 +524,14 @@ python src/llm/build_sft_dataset.py
 
 | 实验 | 模型                      | 方式            | 关键超参                                             | 显存               |
 | -- | ----------------------- | ------------- | ------------------------------------------------ | ---------------- |
-| A  | **Qwen2.5-7B-Instruct** | **全参数 SFT**   | lr 6e-6、batch 等效 32、**2 epoch**、bf16、cutoff 1024 | 约 50GB（A100 80G） |
+| A  | **Qwen2.5-7B-Instruct** | **全参数 SFT**   | lr 6e-6、batch 等效 32、**2 epoch**、bf16、cutoff 1280 | 约 50GB（A100 80G） |
 | B  | Qwen3-14B               | **LoRA 低秩适配** | rank 64 / alpha 128、lr 1e-4、3 epoch、LoRA 挂所有线性层  | bf16 约 30GB；24GB 卡需 4-bit QLoRA（约 16GB） |
 
 ```bash
-# 在 LLaMA-Factory 根目录执行（dataset_dir 指向本项目 data/llm）
-llamafactory-cli train config/llm_qwen7b_full.yaml      # 7B 全参
-llamafactory-cli train config/llm_qwen14b_lora.yaml     # 14B LoRA
+# 在项目根目录执行，配置中的 dataset_dir: ./data/llm 相对当前目录解析
+llamafactory-cli train config/llm_qwen7b_full.yaml            # 7B 全参
+llamafactory-cli train config/llm_qwen14b_lora.yaml           # 14B LoRA 原实验
+llamafactory-cli train config/llm_qwen14b_lora_tuned.yaml     # 14B QLoRA 调优对照
 ```
 
 > 名词解释：**LoRA** 冻结原模型，只训练挂在每层旁边的小矩阵，显存和训练量大降；
@@ -540,7 +566,9 @@ python src/llm/predict_llm.py --model_path <Qwen3-14B 本地路径> \
     --adapter_path ./saves/qwen14b_lora --backend transformers --load_in_4bit
 ```
 
-参数：`--backend {transformers,vllm}`、`--max_new_tokens 512`、`--output 自定义路径`。
+参数：`--backend {transformers,vllm}`、`--max_new_tokens 512`、`--output 自定义路径`、`--batch_size`、`--load_in_4bit`、`--partial_every`。
+
+transformers 后端默认每处理 200 条写入一次 `<输出文件名>.partial.csv`，用于保留中断前的中间结果；该文件不会被用来自动断点续跑，设置 `--partial_every 0` 可关闭中间落盘。
 
 推理侧三个决定成败的细节（代码里均已处理）：
 
@@ -549,12 +577,12 @@ python src/llm/predict_llm.py --model_path <Qwen3-14B 本地路径> \
    EOS，导致大量评论**零抽取**（曾有 13.9% 的测试 id 无输出）；
 2. **输出解析双保险**：优先 `ast.literal_eval`（兼容单引号）整体解析，失败则用正则逐个
    抽取 `{...}` 块再解析；
-3. **四元组清洗**：strip 空白、类别/极性过白名单（13 类、3 极性之外的丢弃）、去空四元组、
+3. **四元组清洗**：strip 空白；类别或极性不在白名单时分别回退为“其他”或“中性”；过滤观点词为空的无效项，
    按 (id, 四元组) 去重；空术语输出时转回 `_`，保证每个测试 id 至少一行。
 
 产物：`data/llm/Result.csv`（14B LoRA 结果，F1 0.5486）与
-`data/llm/Result 7b-full-2epocns.csv`（7B 全参 2 epoch 结果，**F1 0.8042**）；
-训练曲线存档于 `config/llm-7b/training_loss.png`、`train_results.json`。
+`data/llm/Result 7b-full-2epocns.csv`（7B 全参 2 epoch 结果，**F1 0.8042**）。
+当前仓库中的 `saves/qwen7b_full_sft/training_loss.png` 和 `train_results.json` 属于 **3 epoch 对照实验**，仅作训练记录，不含模型权重；2 epoch 配置训练后的输出目录为 `saves/qwen7b_full_sft_2ep/`。
 
 ***
 
@@ -707,8 +735,10 @@ python src/pipeline/predict_pipeline.py --source train   # 对训练集推理（
 过松会放进单模型噪声，过严会损失弱模型之间仍然正确的三方共识。运行：
 
 ```bash
-python src/ensemble.py        # 输出 data/ensemble/Result.csv 及 Result_t*.csv
+python src/ensemble.py        # 默认输出 Result_t1.3.csv、Result_t1.35.csv、Result_t1.45.csv
 ```
+
+> `data/ensemble/Result.csv` 是单独保留的最终提交版，当前脚本不会自动生成或覆盖它；复现阈值实验时，以脚本生成的 `Result_t*.csv` 为准。
 
 ***
 
@@ -723,8 +753,8 @@ python src/ensemble.py        # 输出 data/ensemble/Result.csv 及 Result_t*.cs
    - BERT+CRF：训练 122.5 分钟，测试推理约 2 分钟；
    - 管道 Stage1：70.4 分钟；Stage2：173.4 分钟；
    - Qwen2.5-7B 全参 SFT：云端 A100 约 42 分钟 / 3 epoch（vLLM 批量推理 2237 条约数分钟）。
-4. **权重文件**：`*.pt`、`saves/` 已被 `.gitignore` 忽略，按第五\~八章对应命令重新训练/归纳即可生成；
-   所有 `Result.csv`、标签字典与 meta.json 均已提供，可直接运行 `python src/ensemble.py` 复现融合。
+4. **权重文件**：`*.pt`、`*.safetensors` 以及 `saves/` 中后续生成的大文件不入库，按第五\~八章对应命令重新训练/归纳即可生成；
+   五路模型预测、标签字典与 meta.json 均已提供，可直接运行 `python src/ensemble.py` 复现阈值融合结果。
 5. **方案选型小结**：规则基线提供可解释的下限；BIO 序列标注验证了判别式方法但受困于隐式方面；
    管道式以两个小模型分别攻克"配对"与"分类"，CPU 可训且达到 0.765；7B 生成式 SFT 单模型最强
    （0.8042）；最终多模型加权投票以 **0.8116** 的测试 F1 作为提交结果。
