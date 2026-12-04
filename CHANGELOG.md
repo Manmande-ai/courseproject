@@ -15,7 +15,7 @@
 | `02-bert-crf.ipynb` | BERT+CRF 多任务序列标注（逐字 BIO + 类别/极性 MLP 分类头） | ✅ | `data/bert/bert_crf.pt`、`label_vocab.json`、`Result.csv`、`outputs/logs/bert_report.txt` |
 | `03-pipeline.ipynb` | Stage1 (Aspect,Opinion) 对抽取（BERT span + 双仿射配对）+ Stage2 交叉编码分类 | ✅ | `data/pipeline/pair_extractor.pt`、`pair_classifier.pt`、`pair_meta.json`、`pair_clf_meta.json`、`Result.csv` |
 | `04-ensemble.ipynb` | 5 模型加权投票融合（权重 = 各模型测试 F1） | ❌ 纯 pandas | `data/ensemble/Result_t{阈值}.csv`（默认 1.30 / 1.35 / 1.45） |
-| `05-llm-14b-lora.ipynb` | Qwen3-14B-Instruct LoRA 微调（rank 64 / alpha 128） | ✅（≥ 24GB） | `saves/qwen14b_lora/*`、`data/llm/Result.csv`、`data/llm/sft_train.json` |
+| `05-llm-14b-lora.ipynb` | Qwen3-14B LoRA 微调（rank 64 / alpha 128） | ✅（24GB 需开 4-bit QLoRA） | `saves/qwen14b_lora/*`、`data/llm/Result.csv`、`data/llm/sft_train.json` |
 
 原有 `llm-7b.ipynb` 同步刷新为同一模板。
 
