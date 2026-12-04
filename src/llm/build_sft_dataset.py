@@ -39,14 +39,40 @@ from config import (  # noqa: E402
 )
 
 # ----------------------------------------------------------------------
-# Prompt 模板(固定写入 instruction 字段, 与方案文档保持一致)
+# Prompt 模板(固定写入 instruction 字段)
+#
+# 设计依据(全部来自 Train_labels.csv 的 6633 条 gold 统计):
+#   - 71.39% 的四元组无方面词(4735/6633), 故必须显式说明"无属性词就写 ''";
+#   - AspectTerms / OpinionTerms 100% 是评论原文的连续子串(0 例外), 故要求逐字截取;
+#   - 无方面词时类别不一定是"整体": 整体 2810、使用体验 948、价格 345、功效 318、真伪 161;
+#   - "一般" 26/28 判中性、"还行" 51/54 判正面; "不"开头观点词 761/938 是正面;
+#   - 单条评论均值 2.05 个四元组, 1~4 个占 96.8%, 最多 7 个, 最少 1 个。
+#
+# 长度约束: 正文 719 字(约 576 token)。最长答案(363 token) + 聊天模板后,
+#   最长样本约 1004 token, 因此 config/llm_*.yaml 的 cutoff_len 需从 1024 提到 1280,
+#   否则该样本会被尾部截断, 训练时学到不完整的四元组列表。
 # ----------------------------------------------------------------------
-INSTRUCTION = """你是一个聪明的AI电商助手，现在你需要帮我在商品评论中抽取：
-1.商品属性特征（AspectTerms），并判断它的种类（Categories）。种类包括：['整体','使用体验','功效','价格','物流','气味','包装','真伪','服务','其他','成分','尺寸','新鲜度']；
-2.消费者观点（OpinionTerms），并确认情感极性（Polarities）。情感极性包括：['正面', '负面', '中性']。
-供你参考的评论示例：'很好，遮暇功能差一些，总体还不错'
-输出：[{'AspectTerms': '', 'OpinionTerms': '很好', 'Categories': '整体', 'Polarities': '正面'}, {'AspectTerms': '遮暇功能', 'OpinionTerms': '差一些', 'Categories': '功效', 'Polarities': '负面'}, {'AspectTerms': '', 'OpinionTerms': '还不错', 'Categories': '整体', 'Polarities': '正面'}]
-下面是需要你抽取的评论："""
+INSTRUCTION = """抽取化妆品评论的 ACOS 四元组，按原文顺序只输出列表。
+
+输出（单引号，键序固定）：
+[{'AspectTerms': '', 'OpinionTerms': '很好', 'Categories': '整体', 'Polarities': '正面'}]
+Categories 取：整体、使用体验、功效、价格、物流、气味、包装、真伪、服务、其他、成分、尺寸、新鲜度
+Polarities 取：正面、负面、中性
+
+规则：
+1.AspectTerms、OpinionTerms 必须是原文里的连续片段，不许改写或造词。
+2.71% 的四元组无方面词：原文没出现具体属性词就写 ''，不要编造。
+3.无方面词不等于"整体"：划算→价格，是正品→真伪，不油腻→使用体验，好用→整体。
+4.真伪/整体/使用体验多无方面词；成分/服务/物流/包装/气味多有方面词。
+5.观点词连带否定词、程度词（不好、很划算）；客观叙述（收到、用三天）不取。
+6.极性：一般、一般般→中性；还行、还好、还可以、不错→正面；"不"开头多为正面（不油腻、不贵）。
+7.有几个评价就输出几个，不合并、不重复；一般 1~4 个，最多 7 个，每条至少 1 个。
+
+示例：
+评论：包装太随便了，连个包装盒都没有
+输出：[{'AspectTerms': '包装', 'OpinionTerms': '太随便了', 'Categories': '包装', 'Polarities': '负面'}, {'AspectTerms': '包装盒', 'OpinionTerms': '没有', 'Categories': '包装', 'Polarities': '负面'}]
+
+评论："""
 
 # 四元组字段固定顺序
 QUAD_KEYS = ("AspectTerms", "OpinionTerms", "Categories", "Polarities")
@@ -122,6 +148,7 @@ def main() -> None:
     print(f"[OK] 空属性词(整体)四元组数: {n_empty_aspect} ({n_empty_aspect / max(n_quads, 1):.1%})")
     print(f"[OK] 数据文件: {LLM_SFT_TRAIN_PATH}")
     print(f"[OK] 注册文件: {LLM_DATASET_INFO_PATH}")
+    print(f"[OK] prompt 长度: {len(INSTRUCTION)} 字, 结尾: {INSTRUCTION[-6:]!r}")
 
 
 if __name__ == "__main__":

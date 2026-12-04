@@ -1,9 +1,15 @@
 # =============================================================================
 # LLaMA-Factory LoRA 配置 —— Qwen-3-14B
 # =============================================================================
-# 适用模型: Qwen/Qwen3-14B-Instruct
+# 适用模型: Qwen/Qwen3-14B (魔搭 / HF 上的通用对话版, 基座是 Qwen/Qwen3-14B-Base;
+#           没有 Qwen3-14B-Instruct 这个仓库名, 下载时会 record not found)
 # 训练方式: LoRA(低秩适配), 冻结基础模型仅训练增量权重
-# 显存预估: ~30GB, 单卡 24G+ 可跑(配合 gradient_checkpointing)
+# 显存预估: bf16 LoRA 约 30GB(24GB 卡会 OOM); 24GB 卡请取消下面 quantization_bit: 4
+#           的注释走 4-bit QLoRA(约 12~16GB), 需先 pip install bitsandbytes
+#
+# 依赖版本组(与本项目云端环境一致):
+#   llamafactory 0.9.3 + transformers 4.52.4 + tokenizers 0.21.1 + torch 2.8.0+cu128
+#   llamafactory 0.9.3 硬性要求 transformers<=4.52.4, 不要顶到 4.55
 #
 # 运行方式(在 LLaMA-Factory 根目录执行):
 #   llamafactory-cli train /path/to/courseproject/courseproject/config/llm_qwen14b_lora.yaml
@@ -12,8 +18,13 @@
 # =============================================================================
 
 ### model
-model_name_or_path: Qwen/Qwen3-14B-Instruct
+model_name_or_path: Qwen/Qwen3-14B
 trust_remote_code: true
+
+### quantization
+# quantization_bit: 4                             # 24GB 显存(如 A10)必开: 4-bit QLoRA
+# quantization_type: nf4
+# double_quantization: true
 
 ### method
 stage: sft
@@ -27,8 +38,8 @@ lora_dropout: 0.05
 ### dataset
 dataset: sft_train
 dataset_dir: ./data/llm                         # 指向 courseproject/courseproject/data/llm
-template: qwen
-cutoff_len: 1024
+template: qwen                                   # Qwen3 也可用 qwen3(带思考模板), 本项目统一走无思考的 ChatML
+cutoff_len: 1280                                 # 同 7B: prompt 变长后最长样本约 1004 token, 1024 会截断尾部
 max_samples: 100000
 overwrite_cache: true
 preprocessing_num_workers: 16

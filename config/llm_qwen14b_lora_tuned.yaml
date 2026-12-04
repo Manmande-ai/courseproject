@@ -1,0 +1,83 @@
+# =============================================================================
+# LLaMA-Factory LoRA 配置（调优版）—— Qwen-3-14B
+# =============================================================================
+# 与 config/llm_qwen14b_lora.yaml 的差别（原文件保留不动, README 里的 F1 0.5486 仍由它复现）:
+#   1. 3 epoch -> 2 epoch            原配置 3 epoch 明显过度抽取(密度 2.05 -> 3+)
+#   2. 增加 val_size 0.1 + 按 eval_loss 回载最优权重 + 早停
+#   3. 等效 batch 16 -> 8            3229 条数据下更新更细, 泛化更稳
+#   4. lr 1e-4 -> 1.5e-4, warmup 0.05 -> 0.1   QLoRA 量化误差需要更大步长
+#   5. label_smoothing_factor 0.05   小数据抑制过自信, 缓解过度抽取
+#
+# 适用模型: Qwen/Qwen3-14B (官方对话版, 基座 Qwen3-14B-Base; 没有 Qwen3-14B-Instruct 这个仓库名)
+# 显存: 24GB 卡(A10/4090)按下面 quantization_bit: 4 走 QLoRA, 约 14GB;
+#       ≥32GB 卡可注释掉整个 ### quantization 段走 bf16 LoRA(约 30GB)
+#
+# 依赖版本组: llamafactory 0.9.3 + transformers 4.52.4 + tokenizers 0.21.1 + torch 2.8.0+cu128
+#             QLoRA 需要 pip install bitsandbytes
+#
+# 运行方式(项目根目录下, dataset_dir 相对路径由 llamafactory 在 cwd 下解析):
+#   python -m llamafactory.cli train config/llm_qwen14b_lora_tuned.yaml
+#
+# 注意: dataset_dir 需指向本项目的 data/llm 目录(含 sft_train.json 与 dataset_info.json)
+# =============================================================================
+
+### model
+model_name_or_path: Qwen/Qwen3-14B
+trust_remote_code: true
+
+### quantization（24GB 显存必开；≥32GB 卡整段注释掉）
+quantization_bit: 4
+quantization_type: nf4
+double_quantization: true
+
+### method
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_target: all                                 # 对所有线性层加 LoRA
+lora_rank: 64                                    # 该数据量下再加大只会更过拟合
+lora_alpha: 128
+lora_dropout: 0.05                               # 仍过拟合可升到 0.1
+
+### dataset
+dataset: sft_train
+dataset_dir: ./data/llm
+template: qwen                                   # 与推理侧 enable_thinking=False 的 ChatML 一致
+cutoff_len: 1024                                 # 先统计 SFT 样本长度 p99, 超过就改 1536
+packing: true                                    # 把多条短样本拼进一个 cutoff_len 序列, 减少 padding 浪费(提速)
+max_samples: 100000
+overwrite_cache: true
+preprocessing_num_workers: 16
+
+### eval（原配置没有验证集, 无法判断该停在哪个 epoch）
+val_size: 0.1
+eval_strategy: steps
+eval_steps: 100                                  # 323 条 x 1024 token 评估很慢, 不必每 50 步
+save_strategy: steps                             # 必须与 eval_strategy 一致
+save_steps: 100
+save_total_limit: 2
+load_best_model_at_end: true
+metric_for_best_model: eval_loss
+early_stopping_steps: 200                        # eval 间隔变长, 早停阈值同步放大
+
+# 显存安全阀：eval 会对整个 batch 物化 fp32 logits + log_softmax(词表 151936),
+# eval batch 跟随 8 时单次分配约 4.6GiB, 24GB 卡第一次 eval 必 OOM
+per_device_eval_batch_size: 1
+optim: adamw_8bit                                # 8-bit AdamW, 省约 2GB 优化器状态
+
+### output
+output_dir: ./saves/qwen14b_lora_tuned           # 不覆盖原配置的 saves/qwen14b_lora
+logging_steps: 10
+plot_loss: true
+overwrite_output_dir: true
+
+### train
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 4                   # 等效 batch 8
+learning_rate: 1.5e-4
+num_train_epochs: 2.0                            # 3 epoch 会过度抽取
+lr_scheduler_type: cosine
+warmup_ratio: 0.1
+label_smoothing_factor: 0.05
+bf16: true
+gradient_checkpointing: true
